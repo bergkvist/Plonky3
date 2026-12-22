@@ -1,4 +1,4 @@
-use p3_field::{Field, PrimeField, PrimeField31, PrimeField64};
+use p3_field::{Field, PrimeField, PrimeField32, PrimeField64};
 use p3_maybe_rayon::prelude::*;
 use p3_symmetric::CryptographicPermutation;
 use tracing::instrument;
@@ -42,18 +42,30 @@ where
 impl<F, PF, P, const WIDTH: usize, const RATE: usize> GrindingChallenger
     for MultiField32Challenger<F, PF, P, WIDTH, RATE>
 where
-    F: PrimeField31,
+    F: PrimeField32,
     PF: PrimeField,
     P: CryptographicPermutation<[PF; WIDTH]>,
 {
     type Witness = F;
 
+    fn check_witness(&mut self, bits: usize, witness: F) -> bool {
+        if bits == 0 {
+            return true;
+        }
+        self.observe(witness);
+        self.sample_bits(bits) == 0
+    }
+
     #[instrument(name = "grind for proof-of-work witness", skip_all)]
     fn grind(&mut self, bits: usize) -> Self::Witness {
-        let witness = (0..F::ORDER_U64)
+        assert!(bits < usize::BITS as usize && (1u64 << bits) < F::ORDER_U64);
+        if bits == 0 {
+            return F::zero();
+        }
+        let witness = (0..F::ORDER_U32)
             .into_par_iter()
-            .map(F::from_canonical_u64)
-            .find_any(|witness| self.clone().check_witness(bits, *witness))
+            .map(F::from_canonical_u32)
+            .find_any(self.pow_check_fn(bits))
             .expect("failed to find witness");
         assert!(self.check_witness(bits, witness));
         witness
